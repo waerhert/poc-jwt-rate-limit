@@ -1,0 +1,14 @@
+{
+  "name": "poc-rate-jwt",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "demo": "node start.js"
+  },
+  "dependencies": {
+    "express": "^4.18.2",
+    "jsonwebtoken": "^9.0.2",
+    "cors": "^2.8.5",
+    "open": "^10.1.0"
+  }
+}
