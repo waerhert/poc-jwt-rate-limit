@@ -12,8 +12,8 @@ const JWT_SECRET = "poc-shared-secret-between-backend-and-lambda";
 const queueState = new Map();
 
 // Poll interval config
-const POLL_DELAY_MS = 30000;
-const WINDOW_SIZE_MS = 10000;
+const POLL_DELAY_MS = 10000;
+const WINDOW_SIZE_MS = 3000;
 
 function generateChallenge() {
   return crypto.randomBytes(16).toString("hex");
@@ -29,8 +29,8 @@ function createQueueJWT(publicKeyJwk, challenge, ticketId) {
       challenge,
       queueStatus: "waiting",
       issuedAtMs: nowMs,
-      earliest: nowMs + POLL_DELAY_MS,
-      latest: nowMs + POLL_DELAY_MS + WINDOW_SIZE_MS,
+      earliest: nowMs + POLL_DELAY_MS - WINDOW_SIZE_MS / 2,
+      latest: nowMs + POLL_DELAY_MS + WINDOW_SIZE_MS / 2,
     },
     JWT_SECRET,
     { expiresIn: "5m" }

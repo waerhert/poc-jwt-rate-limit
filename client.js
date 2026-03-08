@@ -38,20 +38,139 @@ async function sha256(str) {
   return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, "0")).join("");
 }
 
+// --- Proof of Work ---
+
+async function solvePoW(challenge, pubKeyStr) {
+  const { nonce, difficulty } = challenge;
+  const t_now = Date.now();
+  const prefix = `${nonce}|${pubKeyStr}|${t_now}|`;
+
+  const powStatus = document.getElementById("pow-status");
+  const powProgress = document.getElementById("pow-progress");
+  const powHashViz = document.getElementById("pow-hash-viz");
+  const powSection = document.getElementById("pow-section");
+  powSection.style.display = "block";
+  powStatus.textContent = "Mining...";
+  powProgress.style.width = "0%";
+
+  let clientNonce = 0;
+  let hash = "";
+  let found = false;
+  const startTime = performance.now();
+
+  // Work in batches to keep UI responsive
+  const BATCH_SIZE = 5000;
+
+  while (!found) {
+    for (let i = 0; i < BATCH_SIZE; i++) {
+      const preimage = prefix + clientNonce;
+      hash = await sha256fast(preimage);
+
+      const leadingZeros = countLeadingZeroBits(hash);
+      if (leadingZeros >= difficulty) {
+        found = true;
+        break;
+      }
+      clientNonce++;
+    }
+
+    // Update UI between batches
+    const elapsed = ((performance.now() - startTime) / 1000).toFixed(1);
+    const rate = Math.round(clientNonce / (performance.now() - startTime) * 1000);
+    powStatus.textContent = `Mining... ${clientNonce.toLocaleString()} hashes, ${elapsed}s, ${rate.toLocaleString()} H/s`;
+    renderHashViz(hash, difficulty, powHashViz);
+
+    // Yield to browser
+    await new Promise(r => setTimeout(r, 0));
+  }
+
+  const elapsed = ((performance.now() - startTime) / 1000).toFixed(2);
+  const rate = Math.round(clientNonce / (performance.now() - startTime) * 1000);
+
+  powStatus.textContent = `Solved! ${clientNonce.toLocaleString()} hashes in ${elapsed}s (${rate.toLocaleString()} H/s)`;
+  powStatus.classList.add("solved");
+  powProgress.style.width = "100%";
+  powProgress.classList.add("solved");
+  renderHashViz(hash, difficulty, powHashViz);
+
+  log(`PoW solved: nonce=${clientNonce}, ${elapsed}s, ${rate} H/s`);
+
+  return { clientNonce: String(clientNonce), hash, t_now };
+}
+
+// Fast SHA-256 using subtle crypto with reusable encoder
+const encoder = new TextEncoder();
+async function sha256fast(str) {
+  const buf = await crypto.subtle.digest("SHA-256", encoder.encode(str));
+  const bytes = new Uint8Array(buf);
+  let hex = "";
+  for (let i = 0; i < bytes.length; i++) {
+    hex += bytes[i].toString(16).padStart(2, "0");
+  }
+  return hex;
+}
+
+function countLeadingZeroBits(hexHash) {
+  for (let i = 0; i < hexHash.length; i++) {
+    const nibble = parseInt(hexHash[i], 16);
+    if (nibble === 0) continue;
+    // Count leading zeros in this nibble (4 bits)
+    return i * 4 + Math.clz32(nibble) - 28;
+  }
+  return hexHash.length * 4;
+}
+
+function renderHashViz(hash, difficulty, container) {
+  const requiredHexChars = Math.ceil(difficulty / 4);
+  let html = "";
+  for (let i = 0; i < hash.length; i++) {
+    const isZeroZone = i < requiredHexChars;
+    const isZero = hash[i] === "0";
+    if (isZeroZone && isZero) {
+      html += `<span class="hz-good">${hash[i]}</span>`;
+    } else if (isZeroZone && !isZero) {
+      html += `<span class="hz-bad">${hash[i]}</span>`;
+    } else if (i === requiredHexChars) {
+      html += `<span class="hz-rest">${hash.slice(i)}</span>`;
+      break;
+    }
+  }
+  container.innerHTML = html;
+}
+
 // --- API calls ---
 
 async function enterQueue() {
+  // Step 1: Fetch challenge
+  log("Fetching challenge from edge...");
+  const challengeRes = await fetch(`${LAMBDA_URL}/queue/challenge`);
+  const challenge = await challengeRes.json();
+  log(`Challenge received: difficulty=${challenge.difficulty}, nonce=${challenge.nonce.slice(0, 8)}...`);
+
+  // Step 2: Generate keypair
   await generateKeypair();
 
+  // Step 3: Compute PoW
+  const pubKeyStr = JSON.stringify(publicKeyJwk);
+  const { clientNonce, hash, t_now } = await solvePoW(challenge, pubKeyStr);
+
+  // Step 4: Send commitment
+  log("Submitting commitment to queue/enter...");
   const res = await fetch(`${LAMBDA_URL}/queue/enter`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ publicKey: publicKeyJwk }),
+    body: JSON.stringify({
+      challenge,
+      proof: { clientNonce, hash },
+      publicKey: publicKeyJwk,
+      t_now,
+    }),
   });
 
   const data = await res.json();
   if (!res.ok) {
     log(`Enter queue failed: ${data.error}`, "error");
+    document.getElementById("enter-btn").disabled = false;
     return;
   }
 
@@ -137,7 +256,6 @@ function updateTimelineZones() {
   if (!currentPayload) return;
 
   const { issuedAtMs, earliest, latest } = currentPayload;
-  // Timeline spans from issuedAt to latest + some padding
   const padding = (latest - earliest) * 0.5;
   timelineStart = issuedAtMs;
   timelineEnd = latest + padding;

@@ -3,42 +3,55 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Cryptographic Queue Session Binding - POC</title>
+  <title>PoW on Entry + Edge Validated Polling Window - POC</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { font-family: system-ui, -apple-system, sans-serif; background: #0a0a0a; color: #e0e0e0; padding: 2rem; max-width: 1200px; margin: 0 auto; }
-    h1 { font-size: 1.4rem; margin-bottom: 0.5rem; color: #fff; }
-    h3 { font-size: 1rem; margin-bottom: 0.5rem; color: #aaa; }
-    p.subtitle { color: #666; margin-bottom: 2rem; font-size: 0.9rem; }
-    button { padding: 0.6rem 1.4rem; border: 1px solid #333; border-radius: 6px; background: #1a1a1a; color: #e0e0e0; cursor: pointer; font-size: 0.9rem; transition: all 0.15s; }
-    button:hover { background: #252525; border-color: #555; }
+    body { font-family: system-ui, -apple-system, sans-serif; background: #fff; color: #1a1a1a; padding: 2rem; max-width: 1200px; margin: 0 auto; }
+    h1 { font-size: 1.4rem; margin-bottom: 0.5rem; color: #111; }
+    h3 { font-size: 1rem; margin-bottom: 0.5rem; color: #444; }
+    p.subtitle { color: #777; margin-bottom: 2rem; font-size: 0.9rem; }
+    button { padding: 0.6rem 1.4rem; border: 1px solid #ccc; border-radius: 6px; background: #f5f5f5; color: #333; cursor: pointer; font-size: 0.9rem; transition: all 0.15s; }
+    button:hover { background: #eee; border-color: #aaa; }
     button:disabled { opacity: 0.3; cursor: not-allowed; }
-    #enter-btn { border-color: #2d6a4f; color: #52b788; }
-    #enter-btn:hover { background: #1a2e23; }
-    #naughty-btn { border-color: #6a2d2d; color: #e05555; }
-    #naughty-btn:hover { background: #2e1a1a; }
+    #enter-btn { border-color: #2d6a4f; color: #1b7a42; background: #ecfdf5; }
+    #enter-btn:hover { background: #d1fae5; }
+    #naughty-btn { border-color: #b91c1c; color: #b91c1c; background: #fef2f2; }
+    #naughty-btn:hover { background: #fee2e2; }
     .buttons { display: flex; gap: 0.8rem; flex-wrap: wrap; align-items: center; }
 
+    /* PoW section */
+    #pow-section { display: none; margin: 1.5rem 0; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 1.2rem; }
+    #pow-section h3 { color: #2563eb; margin-bottom: 0.8rem; }
+    #pow-status { font-size: 0.85rem; color: #555; margin-bottom: 0.6rem; font-variant-numeric: tabular-nums; }
+    #pow-status.solved { color: #16a34a; font-weight: bold; }
+    .pow-bar { position: relative; height: 6px; background: #e2e8f0; border-radius: 3px; overflow: hidden; margin-bottom: 0.8rem; }
+    .pow-bar-fill { height: 100%; background: #3b82f6; border-radius: 3px; transition: width 0.2s; width: 0%; }
+    .pow-bar-fill.solved { background: #16a34a; }
+    #pow-hash-viz { font-family: 'SF Mono', 'Fira Code', monospace; font-size: 0.85rem; letter-spacing: 0.05em; min-height: 1.2em; }
+    .hz-good { color: #16a34a; font-weight: bold; }
+    .hz-bad { color: #dc2626; }
+    .hz-rest { color: #cbd5e1; }
+
     #queue-actions { display: none; margin-top: 1.5rem; }
-    #timer { font-size: 1.4rem; font-weight: bold; color: #4dabf7; font-variant-numeric: tabular-nums; }
+    #timer { font-size: 1.4rem; font-weight: bold; color: #2563eb; font-variant-numeric: tabular-nums; }
 
     /* Timeline slider */
     .timeline { margin: 1.5rem 0; }
-    .timeline-label { display: flex; justify-content: space-between; font-size: 0.7rem; color: #555; margin-bottom: 0.3rem; }
-    .timeline-bar { position: relative; height: 32px; border-radius: 6px; overflow: hidden; background: #1a1a1a; border: 1px solid #222; }
+    .timeline-label { display: flex; justify-content: space-between; font-size: 0.7rem; color: #888; margin-bottom: 0.3rem; }
+    .timeline-bar { position: relative; height: 32px; border-radius: 6px; overflow: hidden; background: #f1f5f9; border: 1px solid #e2e8f0; }
     .timeline-zone { position: absolute; top: 0; height: 100%; }
-    .timeline-zone.red-early { background: rgba(224, 85, 85, 0.15); left: 0; border-right: 1px solid rgba(224, 85, 85, 0.3); }
-    .timeline-zone.green { background: rgba(82, 183, 136, 0.15); border-left: 1px solid rgba(82, 183, 136, 0.3); border-right: 1px solid rgba(82, 183, 136, 0.3); }
-    .timeline-zone.red-late { background: rgba(224, 85, 85, 0.15); right: 0; border-left: 1px solid rgba(224, 85, 85, 0.3); }
-    .timeline-needle { position: absolute; top: 0; width: 2px; height: 100%; background: #4dabf7; transition: left 0.1s linear; z-index: 2; }
-    .timeline-needle::after { content: ''; position: absolute; top: -4px; left: -4px; width: 10px; height: 10px; background: #4dabf7; border-radius: 50%; }
-    .timeline-needle.in-green { background: #52b788; }
-    .timeline-needle.in-green::after { background: #52b788; }
-    .timeline-needle.in-red { background: #e05555; }
-    .timeline-needle.in-red::after { background: #e05555; }
+    .timeline-zone.red-early { background: rgba(220, 38, 38, 0.08); left: 0; border-right: 1px solid rgba(220, 38, 38, 0.25); }
+    .timeline-zone.green { background: rgba(22, 163, 74, 0.08); border-left: 1px solid rgba(22, 163, 74, 0.25); border-right: 1px solid rgba(22, 163, 74, 0.25); }
+    .timeline-zone.red-late { background: rgba(220, 38, 38, 0.08); right: 0; border-left: 1px solid rgba(220, 38, 38, 0.25); }
+    .timeline-needle { position: absolute; top: 0; width: 2px; height: 100%; background: #3b82f6; transition: left 0.1s linear; z-index: 2; }
+    .timeline-needle::after { content: ''; position: absolute; top: -4px; left: -4px; width: 10px; height: 10px; background: #3b82f6; border-radius: 50%; }
+    .timeline-needle.in-green { background: #16a34a; }
+    .timeline-needle.in-green::after { background: #16a34a; }
+    .timeline-needle.in-red { background: #dc2626; }
+    .timeline-needle.in-red::after { background: #dc2626; }
     .zone-label { position: absolute; top: 50%; transform: translateY(-50%); font-size: 0.65rem; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; pointer-events: none; }
-    .zone-label.blocked { color: rgba(224, 85, 85, 0.6); }
-    .zone-label.allowed { color: rgba(82, 183, 136, 0.6); }
+    .zone-label.blocked { color: rgba(220, 38, 38, 0.5); }
+    .zone-label.allowed { color: rgba(22, 163, 74, 0.5); }
 
     /* Two-column layout */
     .columns { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-top: 1rem; }
@@ -48,20 +61,27 @@
     .column { min-width: 0; }
     .column h3 { margin-bottom: 0.5rem; }
 
-    #token-info { background: #111; border: 1px solid #222; border-radius: 8px; padding: 1rem; height: 100%; }
-    #token-info pre { font-size: 0.72rem; color: #888; overflow-x: auto; margin: 0; line-height: 1.5; white-space: pre-wrap; word-break: break-all; }
-    #log { font-family: 'SF Mono', 'Fira Code', monospace; font-size: 0.78rem; max-height: 400px; overflow-y: auto; background: #111; border: 1px solid #222; border-radius: 8px; padding: 1rem; height: 100%; }
-    .log-info { color: #aaa; margin: 0.2rem 0; }
-    .log-error { color: #e05555; margin: 0.2rem 0; font-weight: bold; }
-    .log-warn { color: #e0a055; margin: 0.2rem 0; }
+    #token-info { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 1rem; height: 100%; }
+    #token-info pre { font-size: 0.72rem; color: #555; overflow-x: auto; margin: 0; line-height: 1.5; white-space: pre-wrap; word-break: break-all; }
+    #log { font-family: 'SF Mono', 'Fira Code', monospace; font-size: 0.78rem; max-height: 400px; overflow-y: auto; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 1rem; height: 100%; }
+    .log-info { color: #555; margin: 0.2rem 0; }
+    .log-error { color: #dc2626; margin: 0.2rem 0; font-weight: bold; }
+    .log-warn { color: #d97706; margin: 0.2rem 0; }
   </style>
 </head>
 <body>
-  <h1>Cryptographic Queue Session Binding</h1>
-  <p class="subtitle">Browser generates ECDSA keypair. Lambda@Edge verifies JWT + timing window + client signature. Backend issues challenges.</p>
+  <h1>PoW on Entry + Edge Validated Polling Window</h1>
+  <p class="subtitle">Browser generates ECDSA keypair, solves Proof of Work, then enters queue. Lambda@Edge validates PoW + JWT + timing windows.</p>
 
   <div class="buttons">
     <button id="enter-btn" onclick="enterQueue(); this.disabled=true;">Enter Queue</button>
+  </div>
+
+  <div id="pow-section">
+    <h3>Proof of Work</h3>
+    <div id="pow-status">Waiting...</div>
+    <div class="pow-bar"><div class="pow-bar-fill" id="pow-progress"></div></div>
+    <div id="pow-hash-viz"></div>
   </div>
 
   <div id="queue-actions">
